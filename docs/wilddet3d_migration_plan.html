@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>boxer_web AI 모델 교체 계획 — Boxer → WildDet3D</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #161a22;
+    --panel2: #1d222c;
+    --text: #e6e9ef;
+    --muted: #9aa3b2;
+    --accent: #6aa9ff;
+    --good: #5fd28a;
+    --warn: #f3b955;
+    --bad: #ef6b6b;
+    --line: #2a3140;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 48px;
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", sans-serif;
+    background: var(--bg); color: var(--text);
+    line-height: 1.6;
+    max-width: 1100px; margin: 0 auto;
+  }
+  h1 { font-size: 28px; margin-bottom: 4px; }
+  h2 {
+    margin-top: 40px; padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 20px; color: var(--accent);
+  }
+  h3 { margin-top: 24px; font-size: 16px; color: #c8d2e0; }
+  p, li { color: var(--text); }
+  small, .muted { color: var(--muted); }
+  code {
+    background: #0a0c11; color: #d6e2ff;
+    padding: 1px 6px; border-radius: 4px;
+    font-family: "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+  }
+  pre {
+    background: #0a0c11; padding: 14px 16px;
+    border-radius: 6px; overflow-x: auto;
+    border: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 18px 22px; margin: 12px 0;
+  }
+  .panel.sub { background: var(--panel2); }
+  .grid { display: grid; gap: 16px; }
+  .grid.cols-2 { grid-template-columns: 1fr 1fr; }
+  .pill {
+    display: inline-block; font-size: 11px;
+    padding: 2px 8px; border-radius: 999px;
+    margin-right: 6px; vertical-align: middle;
+  }
+  .pill.good { background: rgba(95,210,138,0.15); color: var(--good); }
+  .pill.warn { background: rgba(243,185,85,0.15); color: var(--warn); }
+  .pill.bad  { background: rgba(239,107,107,0.15); color: var(--bad); }
+  .pill.info { background: rgba(106,169,255,0.15); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+  th, td {
+    text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--line); vertical-align: top;
+  }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.k { color: var(--accent); font-family: "JetBrains Mono", Menlo, monospace; }
+  ul { padding-left: 22px; }
+  ol { padding-left: 22px; }
+  .arrow { color: var(--muted); margin: 0 6px; }
+  .risk { border-left: 3px solid var(--warn); padding-left: 12px; margin: 8px 0; }
+  .risk.high { border-color: var(--bad); }
+  .risk.low { border-color: var(--good); }
+  .step-num {
+    display: inline-block; width: 24px; height: 24px;
+    border-radius: 50%; background: var(--accent);
+    color: #0a0c11; text-align: center; font-weight: 700;
+    line-height: 24px; margin-right: 8px; font-size: 13px;
+  }
+  hr { border: none; border-top: 1px dashed var(--line); margin: 28px 0; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .ok::before { content: "✓ "; color: var(--good); }
+  .ng::before { content: "✗ "; color: var(--bad); }
+  .q::before  { content: "? "; color: var(--warn); }
+</style>
+</head>
+<body>
+
+<h1>boxer_web AI 모델 교체 계획</h1>
+<p class="muted">
+  Boxer 파이프라인(OWL + BoxerNet + Depth Pro) →
+  <a href="https://github.com/allenai/WildDet3D" style="color:var(--accent)">WildDet3D</a>
+  로 교체. 프론트엔드(TS 패커, Three.js 렌더, FastAPI 서버, 히스토리)는 그대로 유지.
+</p>
+<p class="muted">작성일: 2026-05-12 · 대상 디렉토리: <code>boxer_web/</code> (분리 후 신규 GitHub 레포)</p>
+
+<div class="panel" style="border-left: 3px solid var(--good);">
+  <strong>운영 결정 <span class="pill good">CONFIRMED</span></strong> —
+  로컬(macOS, MPS)에서는 <em>구현·정적 검증</em>만 수행하고, <strong>실제 모델 실행은 별도 CUDA 환경</strong>에서 한다.
+  로컬→GitHub→CUDA 박스의 clone·실행 흐름을 전제로 설계.
+</div>
+
+<div class="panel toc">
+  <strong>목차</strong>
+  <ol>
+    <li><a href="#s1">1. 현재 아키텍처 요약</a></li>
+    <li><a href="#s2">2. WildDet3D 핵심 사양</a></li>
+    <li><a href="#s3">3. 교체 범위 — 무엇이 바뀌고 무엇이 남는가</a></li>
+    <li><a href="#s4">4. 인터페이스 경계 설계</a></li>
+    <li><a href="#s5">5. 좌표계 · 단위 · 출력 스키마 매핑</a></li>
+    <li><a href="#s5b">5b. 신규 GitHub 레포 구조</a></li>
+    <li><a href="#s5c">5c. 구현 워크플로우 (로컬 → CUDA 박스)</a></li>
+    <li><a href="#s6">6. 단계별 작업 계획</a></li>
+    <li><a href="#s7">7. 리스크와 결정 필요 사항</a></li>
+    <li><a href="#s8">8. 검증 계획</a></li>
+    <li><a href="#s9">9. 롤백 전략</a></li>
+  </ol>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s1">1. 현재 아키텍처 요약</h2>
+
+<div class="panel">
+<p><code>boxer_web/pipeline.py :: process_image()</code> 가 단일 진입점. 내부적으로 boxer 루트의 스크립트 3개를 <code>subprocess</code> 로 호출.</p>
+<pre>image (JPG/HEIC)
+   │
+   ├─ <span class="muted">_ensure_jpg</span>           (PIL + pillow_heif)
+   │
+   ├─ scripts/iphone_single_image_meta.py     <span class="muted"># EXIF → camera K, meta.json</span>
+   │
+   ├─ scripts/iphone_preprocess_depth.py      <span class="muted"># Depth Pro → depth.npz</span>
+   │
+   ├─ run_boxer.py                            <span class="muted"># OWL (2D) + BoxerNet (3D OBB)</span>
+   │      → owl_2dbbs.csv, boxerweb_3dbbs.csv
+   │
+   ├─ depth_refinement.py                     <span class="muted"># depth로 크기 보정 (선택)</span>
+   │
+   ├─ _filter_for_packing  →  _nms_3d         <span class="muted"># 구조물 제외 + 3D NMS</span>
+   │
+   └─ PipelineResult (bb2d, bb3d_all, pack_items, timings, refinement)</pre>
+<p>출력 JSON은 그대로 <code>server.py</code> 가 프론트에 반환 → TS 패커 + Three.js 시각화.</p>
+</div>
+
+<h3>현재 핵심 파일</h3>
+<table>
+  <tr><th>파일</th><th>역할</th><th>교체 후</th></tr>
+  <tr><td class="k">pipeline.py</td><td>3-stage subprocess orchestration</td><td><span class="pill bad">재작성</span> 단일 in-process 호출</td></tr>
+  <tr><td class="k">server.py</td><td>FastAPI · 업로드 · 히스토리</td><td><span class="pill good">유지</span></td></tr>
+  <tr><td class="k">depth_refinement.py</td><td>OWL 2D bbox + Depth Pro 기반 크기 블렌딩</td><td><span class="pill warn">선택적 유지</span> WildDet3D가 자체 depth 출력</td></tr>
+  <tr><td class="k">static/*</td><td>React 빌드 결과물 + TS 패커</td><td><span class="pill good">유지</span></td></tr>
+  <tr><td class="k">binPacking_src/</td><td>Isajjim TS 패커</td><td><span class="pill good">유지</span></td></tr>
+  <tr><td class="k">history/</td><td>meta.json 디스크 캐시</td><td><span class="pill good">유지</span></td></tr>
+</table>
+
+<!-- =================================================== -->
+<h2 id="s2">2. WildDet3D 핵심 사양</h2>
+<div class="panel">
+  <table>
+    <tr><th>항목</th><th>값</th><th>비고</th></tr>
+    <tr><td>모델</td><td>SAM3 ViT 백본 + LingBot-Depth(DINOv2 ViT-L/14)</td><td>≈ 1.2B params</td></tr>
+    <tr><td>입력</td><td>RGB image, optional 3×3 intrinsics, optional GT depth, prompts(text/box/point)</td><td>intrinsics 생략 시 <code>focal = max(H,W)</code></td></tr>
+    <tr><td>출력</td><td>3D bbox, 2D bbox, 2D/3D conf, class id, depth map</td><td>단일 forward로 통합</td></tr>
+    <tr><td>API 형태</td><td><code>build_model(checkpoint=...)</code> → <code>model(images=..., intrinsics=...)</code></td><td>in-process Python</td></tr>
+    <tr><td>의존</td><td>Python 3.11, PyTorch 2.5.1, CUDA 12.1, vis4d 1.0.0, vis4d CUDA ops</td><td><span class="pill warn">CUDA 빌드</span></td></tr>
+    <tr><td>체크포인트</td><td><code>allenai/WildDet3D</code> (HuggingFace)</td><td><code>wilddet3d_alldata_all_prompt_v1.0.pt</code></td></tr>
+    <tr><td>라이선스</td><td>SAM License — 연구/교육 목적</td><td><span class="pill warn">상용 시 검토</span></td></tr>
+  </table>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s3">3. 교체 범위 — 무엇이 바뀌고 무엇이 남는가</h2>
+
+<div class="grid cols-2">
+  <div class="panel sub">
+    <h3 style="margin-top:0">교체 <span class="pill bad">REPLACE</span></h3>
+    <ul>
+      <li>OWL 2D 검출 → <span class="muted">WildDet3D 내장 2D head</span></li>
+      <li>BoxerNet 3D OBB → <span class="muted">WildDet3D 3D head</span></li>
+      <li>Depth Pro 외부 호출 → <span class="muted">WildDet3D 내장 depth</span></li>
+      <li><code>subprocess</code> 3회 → <span class="muted">in-process forward 1회</span></li>
+      <li>CSV 중간 산출물 → <span class="muted">텐서 직접 변환</span></li>
+    </ul>
+  </div>
+  <div class="panel sub">
+    <h3 style="margin-top:0">유지 <span class="pill good">KEEP</span></h3>
+    <ul>
+      <li>FastAPI 라우트 (<code>/api/process</code> 외 응답 스키마 그대로)</li>
+      <li>히스토리 디스크 포맷 (<code>history/&lt;job_id&gt;/meta.json</code>)</li>
+      <li>TS 패커 호출, Three.js 렌더, 좌표계 변환 (X right / Y forward / Z up)</li>
+      <li>EXIF 기반 intrinsics 추출 (<code>iphone_single_image_meta.py</code>의 K 추출 로직만 함수로 분리하여 재사용)</li>
+      <li>구조물 필터 + 3D NMS + 패킹 후보 필터</li>
+    </ul>
+  </div>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s4">4. 인터페이스 경계 설계</h2>
+
+<div class="panel">
+<p><strong>설계 원칙</strong>: <code>PipelineResult</code> 스키마를 <em>고정</em> 한다. 그래야 프론트엔드/히스토리 호환성이 깨지지 않는다. 모델 교체는 그 안쪽 한 곳에서만 일어난다.</p>
+
+<pre>boxer_web/
+├── pipeline.py                  <span class="muted"># orchestration only (얇은 어댑터)</span>
+├── detectors/
+│   ├── __init__.py
+│   ├── base.py                  <span class="muted"># Detector Protocol + DetectionResult dataclass</span>
+│   ├── boxer_subprocess.py      <span class="muted"># 기존 OWL+BoxerNet+DepthPro 어댑터 (롤백용 보관)</span>
+│   └── wilddet3d.py             <span class="muted"># NEW: WildDet3D 어댑터</span>
+├── camera.py                    <span class="muted"># EXIF→K 추출 함수 (스크립트에서 분리)</span>
+├── depth_refinement.py          <span class="muted"># 그대로, 단 호출은 선택적으로</span>
+└── server.py                    <span class="muted"># 변경 없음</span></pre>
+
+<h3>Detector 인터페이스</h3>
+<pre>class Detector(Protocol):
+    def detect(
+        self,
+        image: np.ndarray,         # RGB, HxWx3, uint8
+        intrinsics: np.ndarray,    # 3x3
+        labels: list[str],         # text prompts
+    ) -> DetectionResult: ...
+
+@dataclass(frozen=True)
+class DetectionResult:
+    bb2d: list[dict]               # 기존 스키마 그대로 (x1,y1,x2,y2,name,prob,img_width,img_height)
+    bb3d: list[dict]               # 기존 스키마 그대로 (tx,ty,tz,qw..qz,sx,sy,sz,sem_id,prob,name)
+    depth_map: np.ndarray | None   # 선택적 — depth_refinement용
+    timings: dict</pre>
+
+<p class="muted">이 경계가 깔끔하면 <code>pipeline.process_image</code> 본체는 거의 손대지 않고 <code>detector = WildDet3DDetector(); det = detector.detect(...)</code> 한 줄만 바뀐다. 필터 · NMS · 패킹 변환은 그대로 재사용.</p>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s5">5. 좌표계 · 단위 · 출력 스키마 매핑 <span class="pill good">확정</span></h2>
+
+<div class="panel">
+<p><strong>출처</strong>: <code>docs/INFERENCE.md</code> + <code>wilddet3d/vis/visualize.py</code> (<code>boxes3d_to_corners(..., AxisMode.OPENCV)</code> 호출) 직접 확인.</p>
+
+<h3>WildDet3D 출력 사양</h3>
+<table>
+  <tr><th>키</th><th>shape</th><th>의미</th></tr>
+  <tr><td class="k">boxes3d</td><td>list[Tensor[N,10]]</td><td>(cx, cy, cz, <strong>w, h, l</strong>, qw, qx, qy, qz) — <strong>OpenCV camera coords</strong>, meters</td></tr>
+  <tr><td class="k">boxes</td><td>list[Tensor[N,4]]</td><td>2D xyxy, <strong>원본 이미지 픽셀</strong></td></tr>
+  <tr><td class="k">depth_maps</td><td>list[Tensor[1,H,W]]</td><td>예측 metric depth (m). 직접 depth 입력 안 줬으면 LingBot-Depth가 추정</td></tr>
+  <tr><td class="k">scores_2d / scores_3d / scores</td><td>list[Tensor[N]]</td><td>각각 2D, 3D, combined</td></tr>
+  <tr><td class="k">class_ids</td><td>list[Tensor[N]]</td><td><code>input_texts</code> 인덱스</td></tr>
+</table>
+
+<h3>축 비교 — Boxer ↔ WildDet3D</h3>
+<table>
+  <tr><th>의미</th><th>Boxer (gravity-aligned world)</th><th>WildDet3D (OpenCV camera)</th></tr>
+  <tr><td>frame 종류</td><td><strong>world</strong> — 카메라 자세 무관</td><td><strong>camera</strong> — 카메라 자세 따라 회전</td></tr>
+  <tr><td>+X</td><td>화면 오른쪽 (world)</td><td>이미지 오른쪽 (camera right)</td></tr>
+  <tr><td>+Y</td><td>카메라 전방 (world forward)</td><td>이미지 <strong>아래쪽</strong> (camera down)</td></tr>
+  <tr><td>+Z</td><td>위쪽 (−Z = gravity)</td><td>광축 전방 (camera forward, into scene)</td></tr>
+  <tr><td>회전</td><td>quaternion (qw,qx,qy,qz) — world frame</td><td>quaternion (qw,qx,qy,qz) — <strong>camera frame</strong></td></tr>
+  <tr><td>박스 변 명명</td><td>scale_x / scale_y / scale_z (각 world 축 길이)</td><td>w / h / l (각 camera X / Y / Z 길이)</td></tr>
+  <tr><td>단위</td><td>m</td><td>m</td></tr>
+</table>
+
+<div class="risk">
+  <strong>핵심 차이</strong>: WildDet3D는 <em>중력 정렬되지 않은 카메라 좌표계</em>. 카메라가 기울어진 채 촬영되면 박스도 기울어진다. 패킹(트럭 적재)은 "박스가 바닥과 평행"을 전제하므로 <strong>중력 정렬이 필요</strong>.
+</div>
+
+<h3>중력 정렬(gravity alignment) 옵션</h3>
+<ol>
+  <li><strong>옵션 A — 가정 기반 단순 축 교환</strong>
+    <pre>x_world =  cx          # right
+y_world =  cz          # forward (camera Z = scene depth)
+z_world = -cy          # up (camera Y가 down이므로 부호 반전)
+
+sx = w   <span class="muted"># camera X size</span>
+sy = l   <span class="muted"># camera Z size (forward)</span>
+sz = h   <span class="muted"># camera Y size (vertical)</span></pre>
+    <span class="muted">전제: 카메라가 거의 수평으로 촬영 (사용자 직립). 대부분의 iPhone 거실 사진에 유효.</span>
+    <span class="pill warn">기울어진 사진 부정확</span>
+  </li>
+
+  <li><strong>옵션 B — EXIF orientation 기반 보정</strong>
+    JPEG의 EXIF Orientation 태그(1/3/6/8)로 90/180/270° 회전만 보정. 미세한 roll/pitch는 보정 못함.
+    <span class="pill warn">portrait/landscape 만 처리</span>
+  </li>
+
+  <li><strong>옵션 C — WildDet3D 내부 카메라 자세 활용 (권장 검증)</strong>
+    <code>WildDet3DOut.geom_losses</code> 에 <em>phi/theta</em> 추정이 있다 (geometry backend). <code>return_predicted_intrinsics=True</code> 로 K도 얻을 수 있음. phi/theta가 inference 시점에도 노출되는지 <code>wilddet3d/inference.py</code> 확인 필요. 노출된다면 camera→gravity-aligned 회전 행렬 R을 구해 박스를 회전 → world OBB 추출 가능.
+    <span class="pill good">정확</span> <span class="pill warn">API 확인 필요</span>
+  </li>
+</ol>
+
+<p><strong>제안</strong>: <strong>옵션 A로 시작 → 정확도 안 나오면 옵션 C로 업그레이드</strong>. depth_map이 항상 함께 나오므로 horizon 추정 기반 자체 중력 추정(옵션 D)도 백업으로 가능.</p>
+
+<h3>회전 — OBB → axis-aligned 사이즈 환원</h3>
+<p>Boxer의 <code>scale_x/y/z</code>는 OBB 변 길이 (회전과 별개). 동일하게 WildDet3D의 <code>w/h/l</code>도 OBB 변 길이라 추정. 패커는 <em>축 정렬 박스</em>를 받으므로 회전 정보는 일단 무시하고 변 길이만 매핑하면 됨 (현재 Boxer 파이프라인도 같은 방식 — 회전을 무시하고 sx·sy·sz를 그대로 패커에 전달).</p>
+
+<h3>최종 변환 함수 (의사 코드)</h3>
+<pre>def wilddet3d_to_pack_box(b3d_row, score, label):
+    cx, cy, cz, w, h, l, qw, qx, qy, qz = b3d_row.tolist()
+    return dict(
+        # world 좌표로 변환 (옵션 A: 카메라 수평 가정)
+        tx =  cx,
+        ty =  cz,
+        tz = -cy,
+        # quaternion: camera frame 그대로 보관 (시각화에서만 사용)
+        qw=qw, qx=qx, qy=qy, qz=qz,
+        # 변 길이 매핑 (패커가 사용)
+        sx=w,   # width  (left-right)
+        sy=l,   # depth  (forward)
+        sz=h,   # height (vertical)
+        sem_id=int(class_id),
+        prob=float(score),
+        name=label,
+    )</pre>
+
+<p class="muted">필요 시 <code>detectors/wilddet3d.py</code> 내부 <code>_to_world_obb()</code> 함수에 phi/theta 회전 보정을 끼워 넣을 수 있다.</p>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s5b">5b. 신규 GitHub 레포 구조</h2>
+
+<div class="panel">
+<p><strong>방향성</strong>: <code>boxer_web/</code> 만 떼어내 <em>standalone 레포</em> 로 만든다. boxer subprocess 호출을 모두 제거하면 boxer 의존이 사라져 분리가 가능하다. 단, boxer의 <code>iphone_single_image_meta.py</code> 의 EXIF→K 로직만 <code>camera.py</code> 로 함수 추출해 이식한다.</p>
+
+<h3>레포 정보 <span class="pill good">CONFIRMED</span></h3>
+<ul>
+  <li><strong>이름</strong>: <code>wilddet3d-pack-demo</code></li>
+  <li><strong>공개</strong>: <code>public</code></li>
+  <li><strong>라이선스 표기</strong>: README 상단에 "Uses <a href="https://github.com/allenai/WildDet3D">WildDet3D</a> (SAM License — research/educational)" 명시. 본 레포 자체 라이선스는 MIT 또는 Apache-2.0 권장(WildDet3D submodule은 별도 라이선스 유지).</li>
+</ul>
+
+<h3>제안 레포 트리</h3>
+<pre>wilddet3d-pack-demo/
+├── README.md
+├── pyproject.toml                  <span class="muted"># 의존성 + 빌드 메타</span>
+├── requirements.txt                <span class="muted"># pip 호환 (CUDA 박스에서 빠른 설치)</span>
+├── requirements-dev.txt            <span class="muted"># 로컬(macOS) 정적검증용 — torch 없이 lint/type만</span>
+├── .python-version                 <span class="muted"># 3.11</span>
+├── .gitignore                      <span class="muted"># ckpts/, history/, *.npz, __pycache__</span>
+├── .github/workflows/
+│   ├── lint.yml                    <span class="muted"># ruff, mypy — CPU runner</span>
+│   └── smoke-cuda.yml              <span class="muted"># self-hosted GPU runner (옵션)</span>
+├── server.py
+├── pipeline.py
+├── camera.py                       <span class="muted"># NEW — boxer/scripts에서 이식</span>
+├── depth_refinement.py
+├── detectors/
+│   ├── base.py
+│   ├── wilddet3d.py                <span class="muted"># 메인 어댑터</span>
+│   └── stub.py                     <span class="muted"># NEW — 로컬에서 모델 없이 서버 구동용 (옵션)</span>
+├── static/                         <span class="muted"># 빌드 산출물은 .gitignore? Vite 소스 별도 관리?</span>
+├── binPacking_src/                 <span class="muted"># TS 소스</span>
+├── package.json
+├── scripts/
+│   ├── download_ckpt.sh            <span class="muted"># HF에서 wilddet3d ckpt 받기</span>
+│   ├── setup_cuda.sh               <span class="muted"># conda env + vis4d CUDA ops 빌드</span>
+│   └── run_server.sh               <span class="muted"># 실행 래퍼</span>
+├── tests/
+│   ├── test_camera.py              <span class="muted"># EXIF 파싱 — 로컬 가능</span>
+│   ├── test_pipeline_contract.py   <span class="muted"># DetectionResult 스키마 — stub로 검증</span>
+│   └── fixtures/                   <span class="muted"># 작은 샘플 EXIF</span>
+└── docs/
+    ├── wilddet3d_migration_plan.html
+    ├── inference.md                <span class="muted"># 좌표계 매핑 결정 기록</span>
+    └── coordinate_systems.md</pre>
+
+<h3>채택 규칙 (운영 정책)</h3>
+<ul>
+  <li class="ok"><strong>WildDet3D 포함 방식</strong> — submodule (<code>third_party/WildDet3D</code>). upstream 가리킴.</li>
+  <li class="ok"><strong>체크포인트</strong> — git에 넣지 않음. <code>scripts/download_ckpt.sh</code> 가 HF에서 받음. <code>.gitignore</code>에 <code>ckpts/</code>.</li>
+  <li class="ok"><strong>히스토리</strong> — <code>.gitignore</code>. 골든셋만 <code>tests/fixtures/golden/</code>에 소량.</li>
+  <li class="ok"><strong>static/</strong> — Vite 빌드 산출물 그대로 커밋 (현재 boxer_web과 동일 정책).</li>
+</ul>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s5c">5c. 구현 워크플로우 (로컬 → CUDA 박스)</h2>
+
+<div class="panel">
+<p><strong>핵심 원칙</strong>: 로컬(macOS, MPS)에서는 <em>WildDet3D를 import조차 시도하지 않는다</em>. <code>detectors/wilddet3d.py</code> 는 lazy import + 런타임에서만 모델 로드. 로컬에서는 <code>stub</code> 디텍터로 FastAPI · 프론트 · TS 패커 · 좌표 변환만 검증.</p>
+
+<h3>로컬 (macOS) — 가능한 것</h3>
+<ul>
+  <li class="ok">코드 작성, 타입 체크 (mypy), 린트 (ruff)</li>
+  <li class="ok">FastAPI 서버 부팅 (stub detector 사용)</li>
+  <li class="ok"><code>camera.py</code> 단위 테스트 (EXIF→K)</li>
+  <li class="ok">필터 · NMS · 패킹 변환 로직 테스트 (가짜 박스 입력)</li>
+  <li class="ok">프론트엔드 / TS 패커 / Three.js 시각화 — stub 응답으로 골든 결과 비교</li>
+  <li class="ok">좌표계 변환 함수 테스트 (회전·사이즈 정렬)</li>
+  <li class="ng">WildDet3D 실제 추론 — 불가</li>
+  <li class="ng">실제 박스 검출 결과 회귀 측정 — CUDA 박스에서만</li>
+</ul>
+
+<h3>CUDA 박스 — clone 후</h3>
+<pre>git clone --recurse-submodules https://github.com/&lt;user&gt;/boxer-pack-web.git
+cd boxer-pack-web
+bash scripts/setup_cuda.sh        <span class="muted"># conda env + torch 2.5.1 + vis4d + CUDA ops</span>
+bash scripts/download_ckpt.sh     <span class="muted"># HF → ckpts/</span>
+BOXERWEB_DETECTOR=wilddet3d ./scripts/run_server.sh</pre>
+
+<h3>의존성 분리 전략</h3>
+<table>
+  <tr><th>그룹</th><th>패키지</th><th>설치 위치</th></tr>
+  <tr><td>core</td><td>fastapi, uvicorn, pillow, pillow_heif, numpy</td><td>로컬 + CUDA 모두</td></tr>
+  <tr><td>dev</td><td>ruff, mypy, pytest</td><td>로컬</td></tr>
+  <tr><td>gpu</td><td>torch 2.5.1, vis4d, WildDet3D CUDA ops</td><td>CUDA 박스만 (extras로 분리)</td></tr>
+</table>
+<p>→ <code>pyproject.toml</code> 의 <code>[project.optional-dependencies]</code> 로 <code>gpu</code> extra 분리. 로컬은 <code>pip install -e ".[dev]"</code>, CUDA는 <code>pip install -e ".[gpu]"</code>.</p>
+
+<h3>커밋·배포 흐름</h3>
+<ol>
+  <li>로컬에서 작업 → 단위 테스트 통과 → push (lint workflow가 GH Actions에서 검증).</li>
+  <li>CUDA 박스에서 <code>git pull</code> → 추론 실행 → 골든셋 회귀 결과를 PR 코멘트로 남김.</li>
+  <li>좌표계 매핑 등 "실측 필요" 변경은 항상 CUDA 박스에서 검증된 후 main 머지.</li>
+</ol>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s6">6. 단계별 작업 계획</h2>
+
+<div class="panel">
+
+<h3><span class="step-num">1</span>레포 분리 & 환경 분기 <span class="pill good">RESOLVED</span></h3>
+<p class="muted">하드웨어 결정사항: 로컬은 정적검증, 실행은 CUDA 박스. §5b · §5c 의 구조를 그대로 따른다.</p>
+<ul>
+  <li><strong>로컬</strong>: Python 3.11 venv, <code>pip install -e ".[dev]"</code> 만. torch/vis4d 없이도 import 가능하도록 설계.</li>
+  <li><strong>CUDA 박스</strong>: conda env (Python 3.11) + PyTorch 2.5.1 (CUDA 12.1) + vis4d 1.0.0 + vis4d CUDA ops 빌드. WildDet3D는 <code>third_party/WildDet3D</code> submodule.</li>
+  <li>체크포인트: <code>scripts/download_ckpt.sh</code> 가 <code>huggingface-cli</code>로 <code>ckpts/wilddet3d/wilddet3d_alldata_all_prompt_v1.0.pt</code> 다운로드.</li>
+  <li>모든 GPU 의존 import는 <code>detectors/wilddet3d.py</code> 함수 내부에서 lazy import (모듈 로드 시점 분리).</li>
+</ul>
+
+<h3><span class="step-num">2</span>인터페이스 분리 (코드 변경 없이 리팩토링)</h3>
+<ul>
+  <li><code>detectors/base.py</code>: Protocol + DetectionResult dataclass 정의.</li>
+  <li><code>detectors/boxer_subprocess.py</code>: 현재 <code>pipeline.py</code> 본체를 그대로 옮긴 어댑터 — <strong>먼저 이 리팩토링만으로 회귀 없음을 확인</strong>.</li>
+  <li><code>camera.py</code>: <code>iphone_single_image_meta.py</code> 의 EXIF→K 로직을 함수로 추출 (subprocess 제거).</li>
+</ul>
+
+<h3><span class="step-num">3</span>WildDet3D 어댑터 구현</h3>
+<ul>
+  <li><code>detectors/wilddet3d.py</code>:
+    <ul>
+      <li>모델 워밍업은 모듈 로드 시 1회 (FastAPI 프로세스에 상주).</li>
+      <li><code>preprocess(image, intrinsics)</code> → 텐서 변환.</li>
+      <li>text prompts는 현재 <code>lvisplus_movable</code> 목록을 그대로 전달.</li>
+      <li>출력 텐서 → <code>DetectionResult</code> 스키마로 변환 (좌표계 매핑 포함).</li>
+      <li>OBB 회전 표현은 quaternion으로 통일 (필요시 R→quat 변환).</li>
+    </ul>
+  </li>
+</ul>
+
+<h3><span class="step-num">4</span><code>pipeline.process_image</code> 슬림화</h3>
+<ul>
+  <li>3개의 subprocess 호출 제거 → <code>camera.extract_intrinsics()</code> + <code>detector.detect()</code> 두 호출만.</li>
+  <li>depth_refinement: WildDet3D가 depth를 출력하면 그대로 활용. 다만 OBB가 이미 depth 정보를 사용해 학습된 모델이므로 <strong>기본 OFF</strong> (옵션으로만 유지).</li>
+  <li>구조물 필터 / 3D NMS / 패킹 변환은 기존 함수 재사용.</li>
+</ul>
+
+<h3><span class="step-num">5</span>서버 통합 & 동시성</h3>
+<ul>
+  <li>WildDet3D 모델은 GPU 메모리 점유가 크므로 FastAPI 워커는 1개 유지(현재도 single-user).</li>
+  <li>원격 GPU로 분리하면 <code>WildDet3DDetector</code> 가 HTTP 클라이언트가 됨 — 인터페이스는 동일.</li>
+  <li>업로드 → 추론 → 응답 평균 지연을 새로 측정해 README 표 갱신.</li>
+</ul>
+
+<h3><span class="step-num">6</span>프론트엔드 검토 (변경 거의 없음)</h3>
+<ul>
+  <li>응답 스키마가 동일하면 <code>static/</code> 손댈 일 없음.</li>
+  <li>다만 <code>refinement</code> 필드 의미가 달라지므로 UI에서 표시 텍스트만 조정 가능.</li>
+</ul>
+
+<h3><span class="step-num">7</span>문서 갱신</h3>
+<ul>
+  <li><code>README.md</code> 의존성/실행 절차/소요 시간 표 갱신.</li>
+  <li>"패커는 Frontend 버전만 사용" 등 아키텍처 노트는 유지.</li>
+</ul>
+
+</div>
+
+<!-- =================================================== -->
+<h2 id="s7">7. 리스크와 결정 필요 사항</h2>
+
+<div class="panel">
+  <div class="risk low">
+    <strong>R1. 하드웨어 비호환 <span class="pill good">RESOLVED</span></strong>
+    — CUDA 박스에서 실행하는 것으로 확정. 로컬은 stub detector로 정적검증만. §5c 참조.
+  </div>
+  <div class="risk">
+    <strong>R2. 좌표계 정합성 <span class="pill good">PARTIALLY RESOLVED</span></strong>
+    — WildDet3D 출력은 OpenCV camera frame으로 확정. §5에 옵션 A의 변환식 명시. 남은 위험은 카메라 기울기 보정(옵션 C/D 채택 여부) — 1차 구현은 옵션 A로 진행하고 골든셋으로 정확도 측정 후 결정.
+  </div>
+  <div class="risk">
+    <strong>R3. 라이선스</strong>
+    — SAM License는 연구/교육 한정. 상용 데모/제품화 계획이 있다면 사전 검토 필요.
+  </div>
+  <div class="risk">
+    <strong>R4. 텍스트 프롬프트 호환</strong>
+    — 현재 <code>lvisplus_movable</code> 클래스가 WildDet3D에서 같은 의미로 동작할지(분포·정확도) 확인 필요. WildDet3D는 promptable이라 임의 텍스트 가능하지만 품질이 클래스별로 다름.
+  </div>
+  <div class="risk low">
+    <strong>R5. depth_refinement 의존 약화</strong>
+    — WildDet3D가 자체 depth 백본을 가지므로 기존 보정 로직은 중복. 끄는 게 안전하나 회귀 측정 필요.
+  </div>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s8">8. 검증 계획</h2>
+
+<div class="panel">
+<ol>
+  <li><strong>골든 이미지 세트</strong>: 현재 <code>history/</code> 에 있는 대표 케이스 5–10장을 고정.</li>
+  <li><strong>회귀 지표</strong>:
+    <ul>
+      <li>2D 검출 수 · 평균 confidence (변동 ±20% 이내면 OK)</li>
+      <li>패킹 가능 박스 수 (변동 ±25% 이내)</li>
+      <li>박스 부피 분포 (median, p90 비교)</li>
+      <li>패킹 결과 적재율 (TS 패커 출력)</li>
+    </ul>
+  </li>
+  <li><strong>좌표계 sanity</strong>: 각 박스의 <code>sz</code>(중력 축 길이)가 가구의 "키"와 일치하는지 육안 + 자동 임계로 검증.</li>
+  <li><strong>지연 측정</strong>: 1회 추론 wall-clock — 목표는 현재(약 20–40s)보다 짧거나 동등.</li>
+</ol>
+</div>
+
+<!-- =================================================== -->
+<h2 id="s9">9. 롤백 전략</h2>
+<div class="panel">
+<ul>
+  <li><strong>detectors/boxer_subprocess.py</strong> 를 그대로 보존 → <code>pipeline.py</code> 에서 detector를 환경변수로 선택 (<code>BOXERWEB_DETECTOR=boxer|wilddet3d</code>).</li>
+  <li>응답 스키마가 동일하므로 프론트엔드는 영향 없음.</li>
+  <li>히스토리 데이터는 detector 정보를 <code>meta.json</code> 에 추가로 기록 (어느 모델로 만들어진 결과인지 추적).</li>
+</ul>
+</div>
+
+<hr />
+
+<p class="muted" style="text-align:center; margin-top:36px;">
+  결정 사항 — ① 실행 환경(CUDA 박스 별도) <span class="pill good">CONFIRMED</span><br />
+  · ② 좌표계: OpenCV camera frame 확정, 옵션 A(축 교환) 기본 채택 <span class="pill good">CONFIRMED</span><br />
+  남은 확인 — ③ 신규 레포 이름 / public·private (§5b의 결정 필요 목록 참조).
+</p>
+
+</body>
+</html>

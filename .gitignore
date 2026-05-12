@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# venv
+.venv/
+.venv_*/
+venv/
+
+# Node
+node_modules/
+
+# Model checkpoints — downloaded by scripts/download_ckpt.sh
+ckpts/
+*.pt
+*.ckpt
+*.pth
+
+# Runtime job outputs (server writes here)
+history/
+output/
+
+# Depth maps, work dirs
+*.npz
+work/
+tmp/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
