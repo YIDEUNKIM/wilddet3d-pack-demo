@@ -110,6 +110,11 @@ tz = -cy       sz = h   (height, vertical)
 }
 ```
 
+## 테스트
+
+테스트 절차는 [`docs/TESTING.md`](docs/TESTING.md) 참조 — 로컬(stub) / CUDA 박스(실모델)
+양쪽의 단위 / 통합 / E2E 테스트 방법과 골든셋 회귀 측정을 정리해 두었습니다.
+
 ## 라이선스
 
 본 레포 코드는 [MIT](LICENSE). WildDet3D 모델/가중치는 별도 [SAM License](https://github.com/allenai/WildDet3D/blob/main/LICENSE) 적용.
