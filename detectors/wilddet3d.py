@@ -17,6 +17,7 @@ option A). This is good enough for typical handheld furniture photos.
 from __future__ import annotations
 
 import os
+import pathlib
 import time
 from typing import Optional
 
@@ -25,19 +26,18 @@ import numpy as np
 from .base import DetectionResult
 
 
-# Default text taxonomy — movable household objects. The packer skips
-# structural classes (walls / floors) downstream.
-DEFAULT_LABELS: list[str] = [
-    "chair", "sofa", "couch", "armchair", "stool", "bench",
-    "table", "desk", "dining table", "coffee table", "side table",
-    "bed", "mattress", "dresser", "wardrobe", "cabinet", "bookshelf",
-    "shelf", "drawer", "nightstand",
-    "tv", "monitor", "computer", "laptop",
-    "refrigerator", "microwave", "oven", "washing machine",
-    "lamp", "fan",
-    "box", "cardboard box", "suitcase", "backpack", "bag",
-    "mirror", "picture frame", "vase", "plant", "pot",
-]
+_LABELS_CSV = pathlib.Path(__file__).resolve().parents[1] / "lvisplus_movable_classes.csv"
+
+
+def _load_labels_from_csv(path: pathlib.Path) -> list[str]:
+    with open(path, encoding="utf-8") as f:
+        return [line.strip() for line in f if line.strip()]
+
+
+# Text prompts for WildDet3D — LVIS+ movable classes (~744).
+# Loaded from CSV so the taxonomy can be edited without touching code.
+# The packer skips structural classes downstream (see pipeline.STRUCTURE_CLASSES).
+DEFAULT_LABELS: list[str] = _load_labels_from_csv(_LABELS_CSV)
 
 
 def _camera_to_world_obb(

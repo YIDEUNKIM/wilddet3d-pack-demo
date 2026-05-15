@@ -34,3 +34,7 @@ tmp/
 .idea/
 .vscode/
 *.swp
+*.bak
+
+# Vendored upstream source (cloned locally, not vendored into repo)
+third_party/

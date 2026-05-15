@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from pipeline import process_image
+from pipeline import get_detector, process_image
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(THIS_DIR, "static")
@@ -64,6 +64,15 @@ app.add_middleware(
 _ASSETS_DIR = os.path.join(STATIC_DIR, "assets")
 if os.path.isdir(_ASSETS_DIR):
     app.mount("/assets", StaticFiles(directory=_ASSETS_DIR), name="assets")
+
+
+@app.on_event("startup")
+def _preload_detector() -> None:
+    print("==> Preloading detector...")
+    det = get_detector()
+    if hasattr(det, "_ensure_loaded"):
+        det._ensure_loaded()
+    print(f"==> Detector ready: {det.name}")
 
 
 @app.get("/")
